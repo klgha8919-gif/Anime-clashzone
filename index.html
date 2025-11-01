@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Anime ClashZone</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:0;background:#f8f9fb;color:#111;}
+    .container{max-width:900px;margin:20px auto;padding:20px;}
+    header{text-align:center;margin-bottom:20px;}
+    h1{font-size:40px;margin:0;}
+    .sub{color:#555;}
+    .searchRow{display:flex;gap:8px;margin:16px 0;}
+    input,button{padding:10px;font-size:16px;border:1px solid #ccc;border-radius:6px;}
+    input{flex:1;}
+    button{cursor:pointer;background:#0066ff;color:#fff;border:none;}
+    button:hover{background:#004ed0;}
+    .card{background:#fff;padding:12px;border-radius:8px;margin-bottom:12px;
+          box-shadow:0 2px 6px rgba(0,0,0,.06);}
+    .options{display:flex;gap:8px;color:#555;margin-top:6px;}
+    .voteRow{display:flex;gap:16px;margin:16px 0;}
+    .voteCard{flex:1;background:#fff;border-radius:8px;padding:10px;text-align:center;}
+    .comments form{display:flex;gap:8px;margin:10px 0;}
+    .comments input{flex:1;padding:8px;}
+    .comment{background:#fff;padding:10px;border-radius:6px;margin-top:8px;}
+    .modal{position:fixed;inset:0;background:rgba(0,0,0,.4);
+           display:flex;align-items:center;justify-content:center;}
+    .modalContent{background:#fff;padding:18px;border-radius:8px;width:90%;max-width:400px;
+                  display:flex;flex-direction:column;gap:8px;}
+  </style>
+
+  <!-- 🔸 Propeller Ads script: paste your real script here -->
+  <!-- <script data-cfasync="false" type="text/javascript" src="//propellerads.com/your-script.js"></script> -->
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Anime ClashZone</h1>
+      <p class="sub">Where anime fans debate their legends — anonymously.</p>
+    </header>
+
+    <div class="searchRow">
+      <input id="search" placeholder="Search characters or debates...">
+      <button id="addBtn">Add Debate</button>
+    </div>
+
+    <div id="list"></div>
+    <div id="debateView" style="display:none;"></div>
+  </div>
+
+  <!-- Add Debate modal -->
+  <div class="modal" id="modal" style="display:none;">
+    <div class="modalContent">
+      <h3>Add Debate</h3>
+      <input id="title" placeholder="Title">
+      <input id="a" placeholder="Option A">
+      <input id="b" placeholder="Option B">
+      <div style="text-align:right">
+        <button onclick="closeModal()">Cancel</button>
+        <button onclick="submitDebate()">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore-compat.js"></script>
+
+  <script>
+  // ✅ Replace placeholders with your actual Firebase config
+  const firebaseConfig = {
+  apiKey: "AIzaSyD_P87m2dMG-wutgv72dMqG7ig6qpId0VE",
+  authDomain: "anime-clash-2aa95.firebaseapp.com",
+  projectId: "anime-clash-2aa95",
+};
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+
+  // ---------- Default debates ----------
+  const defaults = [
+    ["Naruto Uzumaki vs Luffy","Naruto","Luffy"],
+    ["Goku vs Saitama","Goku","Saitama"],
+    ["Light Yagami vs Lelouch","Light Yagami","Lelouch"],
+    ["Eren Jaeger vs Levi","Eren Jaeger","Levi"],
+    ["Ichigo vs Meliodas","Ichigo","Meliodas"],
+    ["Tanjiro vs Deku","Tanjiro","Deku"],
+    ["Edward Elric vs Alucard","Edward Elric","Alucard"],
+    ["Killua vs Todoroki","Killua","Todoroki"],
+    ["Zoro vs Kenshin","Zoro","Kenshin"],
+    ["Rem vs Hinata","Rem","Hinata"],
+    ["Kaguya vs Madara","Kaguya","Madara"],
+    ["Natsu vs Roy Mustang","Natsu","Roy Mustang"],
+    ["Erza vs Saber","Erza","Saber"],
+    ["Mikasa vs Asuna","Mikasa","Asuna"],
+    ["Kirito vs Asuna Power Match","Kirito","Asuna"],
+    ["Soma vs Sanji","Soma","Sanji"],
+    ["Vash vs Spike","Vash","Spike"],
+    ["Gon vs Yusuke","Gon","Yusuke"],
+    ["Sora vs L","Sora","L"],
+    ["Kirby vs Pikachu","Kirby","Pikachu"]
+  ];
+
+  // ---------- Elements ----------
+  const listEl = document.getElementById("list");
+  const debateView = document.getElementById("debateView");
+  const searchEl = document.getElementById("search");
+  const modal = document.getElementById("modal");
+  const addBtn = document.getElementById("addBtn");
+
+  addBtn.onclick = () => modal.style.display="flex";
+  function closeModal(){ modal.style.display="none"; }
+  window.closeModal = closeModal;
+
+  // ---------- Seed defaults if empty ----------
+  async function seedIfNeeded(){
+    const snap = await db.collection("debates").limit(1).get();
+    if(!snap.empty) return;
+    for(const [t,a,b] of defaults){
+      await db.collection("debates").add({
+        title:t,optionA:a,optionB:b,createdAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+  }
+
+  // ---------- Load debates ----------
+  function loadList(){
+    db.collection("debates").orderBy("createdAt","desc")
+      .onSnapshot(snap=>{
+        const search=searchEl.value.toLowerCase();
+        listEl.innerHTML="";
+        snap.docs.forEach(doc=>{
+          const d=doc.data();
+          if(search && !d.title.toLowerCase().includes(search) &&
+             !d.optionA.toLowerCase().includes(search) &&
+             !d.optionB.toLowerCase().includes(search)) return;
+          const div=document.createElement("div");
+          div.className="card";
+          div.innerHTML=`<h3>${d.title}</h3>
+                         <div class="options"><span>${d.optionA}</span><span>vs</span><span>${d.optionB}</span></div>`;
+          div.onclick=()=>openDebate(doc.id,d);
+          listEl.appendChild(div);
+        });
+      });
+  }
+  searchEl.oninput=loadList;
+
+  // ---------- Add debate ----------
+  async function submitDebate(){
+    const t=document.getElementById("title").value.trim();
+    const a=document.getElementById("a").value.trim();
+    const b=document.getElementById("b").value.trim();
+    if(!t||!a||!b) return alert("Fill all fields");
+    await db.collection("debates").add({
+      title:t,optionA:a,optionB:b,createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    closeModal();
+  }
+  window.submitDebate=submitDebate;
+
+  // ---------- Open a debate ----------
+  function openDebate(id,d){
+    listEl.style.display="none";
+    debateView.style.display="block";
+    renderDebate(id,d);
+  }
+
+  function backToList(){
+    debateView.style.display="none";
+    listEl.style.display="block";
+  }
+
+  function renderDebate(id,d){
+    debateView.innerHTML=`
+      <button onclick="(${backToList.toString()})();">← Back</button>
+      <h2>${d.title}</h2>
+      <div class="voteRow">
+        <div class="voteCard"><h4>${d.optionA}</h4><button onclick="vote('${id}','A')">Vote A</button><div id="aCount">0 votes</div></div>
+        <div class="voteCard"><h4>${d.optionB}</h4><button onclick="vote('${id}','B')">Vote B</button><div id="bCount">0 votes</div></div>
+      </div>
+      <div class="comments">
+        <h3>Comments</h3>
+        <form onsubmit="comment('${id}');return false;">
+          <input id="cText" placeholder="Comment as Unknown..." maxlength="500">
+          <button>Send</button>
+        </form>
+        <div id="commentList"></div>
+      </div>`;
+    // Votes
+    db.collection("debates").doc(id).collection("votes").onSnapshot(s=>{
+      let a=0,b=0;
+      s.docs.forEach(x=>{
+        const c=x.data().choice;
+        if(c==="A")a++; if(c==="B")b++;
+      });
+      document.getElementById("aCount").textContent=`${a} votes`;
+      document.getElementById("bCount").textContent=`${b} votes`;
+    });
+    // Comments
+    db.collection("debates").doc(id).collection("comments")
+      .orderBy("createdAt").onSnapshot(s=>{
+        const list=document.getElementById("commentList");
+        list.innerHTML="";
+        s.docs.forEach(x=>{
+          const c=x.data();
+          const el=document.createElement("div");
+          el.className="comment";
+          const time=c.createdAt?.toDate?.()?c.createdAt.toDate():new Date();
+          el.innerHTML=`<div class="meta"><b>Unknown</b> • ${time.toLocaleString()}</div><div>${c.text}</div>`;
+          list.appendChild(el);
+        });
+      });
+  }
+
+  async function vote(id,choice){
+    await db.collection("debates").doc(id).collection("votes").add({
+      choice,createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+  }
+  window.vote=vote;
+
+  async function comment(id){
+    const t=document.getElementById("cText").value.trim();
+    if(!t) return;
+    await db.collection("debates").doc(id).collection("comments").add({
+      text:t,author:"Unknown",createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    document.getElementById("cText").value="";
+  }
+  window.comment=comment;
+
+  // ---------- Init ----------
+  seedIfNeeded().then(loadList);
+  </script>
+</body>
+  </html>
